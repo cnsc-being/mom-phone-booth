@@ -66,6 +66,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, f.read(), "text/html; charset=utf-8")
             if path == "/video":
                 return self._video()
+            if path == "/logo.png":
+                # Logo printed on the Polaroid (red rounded logo on the white frame). To use another logo,
+                # put the file in the assets folder and change the file name here.
+                logo = os.path.join(HERE, "assets", "MiracleofMind_App_Logo.png")
+                if not os.path.exists(logo):
+                    return self._send(404, b"Logo not found")
+                with open(logo, "rb") as f:
+                    return self._send(200, f.read(), "image/png")
             return self._send(404, b"Not found")
         except (BrokenPipeError, ConnectionResetError):
             pass

@@ -47,10 +47,11 @@ button.ghost{background:transparent;color:#fff;border:2px solid rgba(255,255,255
 #settings button.save{background:var(--red);color:#fff;border:2px solid var(--red);font-weight:700}
 @media print{
   @page{margin:0}
+  html,body{background:#fff!important}   /* the screen's red page background must not print around the Polaroid */
   body *{visibility:hidden}
   #card,#card *{visibility:visible}
-  #card{position:fixed;inset:0;height:100vh;display:flex;align-items:center;justify-content:center}
-  #card img{height:96vh;box-shadow:none;animation:none!important;filter:none!important;transform:none}
+  #card{position:fixed;inset:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#fff}
+  #card img{height:auto;width:auto;max-width:100vw;max-height:100vh;border-radius:0;box-shadow:none;animation:none!important;filter:none!important;transform:none}
 }
 #result{background:radial-gradient(ellipse at 50% 30%,#4a0812 0%,#1a040b 70%,#0b0206 100%)}
 #result #resultText{color:rgba(255,255,255,.85)}
@@ -63,7 +64,7 @@ button.ghost{background:transparent;color:#fff;border:2px solid rgba(255,255,255
 <section id="idle" class="screen active">
   <h1 class="logo"><span class="script">miracle</span><span class="of">of</span><span class="mind">Mind</span></h1>
   <p class="sub">Sit comfortably, close your eyes when guided, and let the meditation take you. A Polaroid will be taken quietly during your practice and shown to you at the end.</p>
-  <input id="name" type="text" placeholder="Your name (for the Polaroid caption)" autocomplete="off" maxlength="40">
+  <input id="name" type="text" placeholder="Your name (optional)" autocomplete="off" maxlength="40">
   <button id="begin">Begin meditation</button>
   <div class="row"><button class="ghost" id="test">Quick test (photo + last 15 seconds)</button></div>
   <button id="gear" title="Settings">⚙</button>
@@ -74,6 +75,7 @@ button.ghost{background:transparent;color:#fff;border:2px solid rgba(255,255,255
   <button id="stopBtn">Stop</button>
 </section>
 
+<!-- One-word question screen: currently not shown (see "ONE-WORD QUESTION" in finish() below). Kept for later use. -->
 <section id="word" class="screen">
   <h2>How do you feel?</h2>
   <p class="sub">Share one word that captures your experience. It will be printed on your Polaroid.</p>
@@ -98,7 +100,7 @@ button.ghost{background:transparent;color:#fff;border:2px solid rgba(255,255,255
   <div class="box">
     <h2>Settings</h2>
     <label><span>Video starts at<small>mm:ss in the video (default 0:00 = start of the video)</small></span><input id="cfgPlay" type="text"></label>
-    <label><span>Photo taken at<small>mm:ss in the video (default 9:49 = 1 min before meditation ends)</small></span><input id="cfgCap" type="text"></label>
+    <label><span>Photo taken at<small>mm:ss in the video (default 9:49 = 1 min before the meditation ends)</small></span><input id="cfgCap" type="text"></label>
     <label><span>Stop video at<small>mm:ss in the video (default 13:49 = end of the video)</small></span><input id="cfgStop" type="text"></label>
     <label><span>Camera warm-up<small>seconds the camera is on before the photo</small></span><input id="cfgLead" type="text"></label>
     <label><span>Auto-open print dialog</span><input id="cfgPrint" type="checkbox"></label>
@@ -116,6 +118,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /* ---------- settings (times are positions in the video, in seconds) ---------- */
 const DEF = { playFrom: 0, captureAt: 589, stopAt: 829, lead: 6, autoPrint: false };
+// Quick test only (the full session uses the settings above): start the video at 9:37, take the photo at 9:51,
+// then skip to the last 15 seconds of the video.
+const TEST = { playFrom: 577, captureAt: 591 };
 const fmt = s => Math.floor(s/60) + ":" + String(Math.round(s%60)).padStart(2,"0");
 const parse = v => { v = String(v).trim(); if (v.includes(":")) { const [m,s] = v.split(":"); return (+m)*60 + (+s); } return +v; };
 let cfg = (() => { try { return { ...DEF, ...JSON.parse(localStorage.getItem("pb_cfg_v2") || "{}") }; } catch (e) { return { ...DEF }; } })();
@@ -130,7 +135,7 @@ $("#cfgReset").onclick = () => { cfg = { ...DEF }; localStorage.removeItem("pb_c
 $("#cfgSave").onclick = () => {
   const n = { playFrom: parse($("#cfgPlay").value), captureAt: parse($("#cfgCap").value), stopAt: parse($("#cfgStop").value),
               lead: +$("#cfgLead").value || 6, autoPrint: $("#cfgPrint").checked };
-  if ([n.playFrom, n.captureAt, n.stopAt].some(isNaN) || n.captureAt >= n.stopAt) { showMsg("Please check the times: photo time must be before the stop time."); return; }
+  if ([n.playFrom, n.captureAt, n.stopAt].some(isNaN) || n.playFrom >= n.captureAt || n.captureAt >= n.stopAt) { showMsg("Please check the times: start must be before the photo time, and the photo time before the stop time."); return; }
   cfg = n; localStorage.setItem("pb_cfg_v2", JSON.stringify(cfg)); $("#settings").classList.remove("open");
 };
 
@@ -141,29 +146,33 @@ const camConstraints = { video: { width: { ideal: 1280 }, height: { ideal: 720 }
 
 /* ---------- session state ---------- */
 const vid = $("#vid"), cam = $("#cam");
+let sessionId = 0;   // bumped on every start/reset so late camera/photo work from an old session is ignored
 let session, ticker, camStream, camReady, snapDone, rawCanvas, warm, captured, finished, idleTimer;
 
 async function begin(testMode){
   clearTimeout(idleTimer);
-  session = { name: $("#name").value.trim(), test: testMode };
+  const id = ++sessionId;
+  session = { id, name: $("#name").value.trim(), test: testMode, captureAt: testMode ? TEST.captureAt : cfg.captureAt };
   // Ask for camera permission now (so no prompt appears mid-meditation), then switch it off again.
   try { const s = await navigator.mediaDevices.getUserMedia(camConstraints); s.getTracks().forEach(t => t.stop()); }
   catch (e) { showMsg("Camera not available (" + e.name + "). Allow camera access for this page: click the camera icon in Chrome's address bar, choose Allow, then try again."); return; }
+  if (id !== sessionId) return;
   try { await document.documentElement.requestFullscreen(); } catch (e) {}
   warm = captured = finished = false; rawCanvas = null; snapDone = null; camReady = null;
   show("play");
   vid.onloadedmetadata = async () => {
-    vid.currentTime = testMode ? Math.max(0, cfg.captureAt - 15) : cfg.playFrom;
+    vid.currentTime = testMode ? TEST.playFrom : cfg.playFrom;
     try { await vid.play(); } catch (e) { showMsg("Could not start the video: " + e.message); return; }
     ticker = setInterval(tick, 200);
   };
+  vid.onerror = () => { if (id !== sessionId) return; reset(); showMsg("Could not load the video. Check the video file is next to server.py and the booth window is still open.", 15000); };
   vid.src = "/video?" + Date.now();
 }
 
 function tick(){
   const t = vid.currentTime;
-  if (!warm && t >= cfg.captureAt - cfg.lead) { warm = true; camReady = openCam(); }
-  if (!captured && t >= cfg.captureAt) {
+  if (!warm && t >= session.captureAt - cfg.lead) { warm = true; camReady = openCam(); }
+  if (!captured && t >= session.captureAt) {
     captured = true; snapDone = snap();
     // Quick test: once the photo is taken, skip ahead to the last 15 seconds of the video.
     if (session.test) snapDone.then(() => { if (!finished) vid.currentTime = Math.max(vid.currentTime, cfg.stopAt - 15); });
@@ -172,7 +181,12 @@ function tick(){
 }
 
 async function openCam(){
-  try { camStream = await navigator.mediaDevices.getUserMedia(camConstraints); cam.srcObject = camStream; await cam.play(); }
+  const id = sessionId;
+  try {
+    const s = await navigator.mediaDevices.getUserMedia(camConstraints);
+    if (id !== sessionId) { s.getTracks().forEach(t => t.stop()); return; }   // booth was reset meanwhile
+    camStream = s; cam.srcObject = camStream; await cam.play();
+  }
   catch (e) { camStream = null; console.error("camera", e); }
 }
 function stopCam(){ if (camStream) camStream.getTracks().forEach(t => t.stop()); camStream = null; cam.srcObject = null; }
@@ -191,9 +205,11 @@ async function snap(){
 
 let wordTimer, submitting = false;
 async function finish(){
+  const id = sessionId;
   clearInterval(ticker); vid.pause();
   if (!captured) { captured = true; camReady = camReady || openCam(); snapDone = snap(); }   // safety net
   await snapDone;
+  if (id !== sessionId) return;   // Stop was pressed meanwhile
   if (!rawCanvas) {
     $("#polaroid").removeAttribute("src"); $("#card").style.display = "none";
     $("#printBtn").style.display = "none";
@@ -201,9 +217,13 @@ async function finish(){
     show("result"); return scheduleReturn();
   }
   $("#wordInput").value = "";
+  /* ONE-WORD QUESTION - disabled for now: go straight to the Polaroid (without a word).
+     To bring it back, uncomment the 3 lines below and delete the "submitWord();" line after them.
   show("word");
   setTimeout(() => $("#wordInput").focus(), 60);
   clearTimeout(wordTimer); wordTimer = setTimeout(submitWord, 60000);   // carry on without a word if nobody types
+  */
+  submitWord();
 }
 
 async function submitWord(){
@@ -214,6 +234,7 @@ async function submitWord(){
   const now = new Date();
   const stamp = now.getFullYear() + "-" + String(now.getMonth()+1).padStart(2,"0") + "-" + String(now.getDate()).padStart(2,"0") + "_" +
                 String(now.getHours()).padStart(2,"0") + String(now.getMinutes()).padStart(2,"0") + String(now.getSeconds()).padStart(2,"0");
+  await Promise.race([logoImg.decode().catch(() => {}), sleep(3000)]);   // logo ready (or give up after 3 s)
   const pol = makePolaroid(rawCanvas, session.name, word, now);
   $("#polaroid").src = pol.toDataURL("image/png");
   $("#resultText").textContent = "Saving…";
@@ -228,16 +249,44 @@ function fitFont(x, text, make, size, maxW){
   while (size > 26) { x.font = make(size); if (x.measureText(text).width <= maxW) break; size -= 2; }
 }
 
+const logoImg = new Image(); logoImg.src = "/logo.png";   // preloaded so it is ready when the Polaroid is made
 function makePolaroid(raw, name, word, date){
   const W = 900, H = 1160, pad = 50, ph = 800, cx = W / 2, maxW = W - 120;
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   const x = c.getContext("2d");
-  const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#F23545"); g.addColorStop(1, "#D6142A");
-  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  // Polaroid frame colour. Kept light so people can write their name / experience on it with a pen.
+  // Soft blush = a faint tint of the Miracle of Mind red (use with the red or black-square logo).
+  // Other options: classic white "#FBFAF7", warm cream "#F6F0E4".
+  // Dark options (transparent logo only, NOT pen-friendly): deep wine "#3B0A12", charcoal "#1C1C1C".
+  // The old red gradient is kept below, commented out.
+  // Full brand red "#EC2224" (same red as the logo, so the red logo blends in and only its white lettering shows).
+  // const FRAME_COLOR = "#FBEEEA";   // soft blush (pen-friendly)
+  // const FRAME_COLOR = "#EC2224";   // full brand red
+  // const FRAME_COLOR = "#FBFAF7";   // off-white (classic Polaroid tone)
+  const FRAME_COLOR = "#FFFFFF";      // pure white - current choice: matches the paper when printed, with the red logo
+  x.fillStyle = FRAME_COLOR; x.fillRect(0, 0, W, H);
+  // const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#F23545"); g.addColorStop(1, "#D6142A");
+  // x.fillStyle = g; x.fillRect(0, 0, W, H);
   const s = Math.min(raw.width, raw.height), sx = (raw.width - s) / 2, sy = (raw.height - s) / 2;
   x.save(); x.filter = "sepia(.12) contrast(1.06) saturate(1.08) brightness(1.03)";
-  x.drawImage(raw, sx, sy, s, s, pad, pad, ph, ph); x.restore();
-  x.strokeStyle = "rgba(255,255,255,.6)"; x.lineWidth = 3; x.strokeRect(pad, pad, ph, ph);
+  // Original Polaroid layout: same border on top and sides, the extra space below.
+  // (Other options: top = Math.round((H - ph) * 1 / 2) for exactly centred, or * 3 / 7 for a 3:4 top:bottom split.)
+  const top = pad;
+  x.drawImage(raw, sx, sy, s, s, pad, top, ph, ph); x.restore();
+  // Miracle of Mind logo in the empty space below the photo: left edge lined up with the photo, vertically centred.
+  if (logoImg.complete && logoImg.naturalWidth) {
+    const stripTop = top + ph, stripH = H - stripTop;      // empty space below the photo (310px)
+    const ls = 190;                                         // logo size (square)
+    const lx = pad;                                         // aligned with the photo's left edge (was: W / 4 - ls / 2, centre of left half)
+    const ly = Math.round(stripTop + (stripH - ls) / 2);    // vertically centred in the strip
+    x.imageSmoothingEnabled = true; x.imageSmoothingQuality = "high";
+    x.drawImage(logoImg, lx, ly, ls, ls);
+  }
+  // x.strokeStyle = "rgba(255,255,255,.6)"; x.lineWidth = 3; x.strokeRect(pad, pad, ph, ph);   // white edge, only needed on red
+  return c;   // photo only, empty space below - no text
+
+  /* CAPTION TEXT (name, word, date) - disabled for now. To bring it back, delete the "return c;" line above
+     and remove this comment's opening and closing markers.
   const ds = date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   x.textAlign = "center"; x.textBaseline = "alphabetic"; x.fillStyle = "#fff";
   const nameText = name || "Miracle of Mind";
@@ -252,6 +301,7 @@ function makePolaroid(raw, name, word, date){
   x.font = "26px Georgia,serif"; x.fillStyle = "rgba(255,255,255,.82)";
   x.fillText(name ? "Miracle of Mind · " + ds : ds, cx, yFoot);
   return c;
+  */
 }
 
 const toBlob = (c, type, q) => new Promise(r => c.toBlob(r, type, q));
@@ -268,6 +318,7 @@ async function saveBoth(raw, pol, stamp){
 
 function scheduleReturn(){ clearTimeout(idleTimer); idleTimer = setTimeout(reset, 120000); }
 function reset(){
+  sessionId++;
   clearTimeout(idleTimer); clearTimeout(wordTimer); submitting = false; clearInterval(ticker); vid.pause(); stopCam();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   $("#name").value = ""; show("idle");
