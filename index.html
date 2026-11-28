@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Meditation Photo Booth</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--red:#EC1C2D;--red-hi:#F5323F;--red-lo:#B80C1B;--ink:#fff;--dim:rgba(255,255,255,.82);--dark:#333}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--red);color:var(--ink);font-family:Georgia,"Times New Roman",serif;overflow:hidden}
+.screen{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:4vh 5vw}
+.screen.active{display:flex}
+#idle,#word{background:radial-gradient(ellipse at 50% 35%,var(--red-hi) 0%,var(--red) 45%,var(--red-lo) 100%)}
+.logo{line-height:.9;margin:0 0 .35em}
+.logo .script{display:block;font-family:"Marker Felt","Ink Free","Bradley Hand","Segoe Script",cursive;font-size:clamp(44px,8vw,104px);color:#fff;transform:rotate(-3deg)}
+.logo .of{display:block;font-style:italic;font-size:clamp(20px,3vw,40px);margin:.05em 0 0}
+.logo .mind{display:block;font-family:Impact,"Haettenschweiler","Arial Narrow Bold","Helvetica Neue",sans-serif;font-weight:900;font-size:clamp(64px,12vw,160px);letter-spacing:.03em;color:#111;text-transform:uppercase}
+.sub{color:var(--dim);font-size:clamp(15px,1.7vw,22px);max-width:36em;line-height:1.5;margin:.2em 0 1.6em}
+input[type=text]{font:inherit;font-size:clamp(18px,2vw,26px);padding:.6em 1em;border-radius:999px;border:2px solid rgba(255,255,255,.75);background:rgba(255,255,255,.16);color:#fff;width:min(26em,80vw);text-align:center;outline:none}
+input[type=text]::placeholder{color:rgba(255,255,255,.78)}
+input[type=text]:focus{border-color:#fff;background:rgba(255,255,255,.26)}
+button{font:inherit;font-weight:700;cursor:pointer;border:0;border-radius:999px;color:var(--red);background:#fff;padding:.7em 2.2em;font-size:clamp(18px,2.2vw,30px);margin-top:1em;box-shadow:0 8px 24px rgba(90,0,8,.35);transition:transform .15s,opacity .2s}
+button:hover{transform:scale(1.04)}
+button.ghost{background:transparent;color:#fff;border:2px solid rgba(255,255,255,.75);box-shadow:none;font-weight:400;font-size:clamp(13px,1.2vw,16px);padding:.5em 1.4em;margin:.8em .4em 0}
+#play{background:#000;padding:0}
+#vid{width:100%;height:100%;object-fit:contain;background:#000}
+#stopBtn{position:fixed;top:14px;right:14px;margin:0;font-size:14px;font-weight:400;padding:.4em 1.2em;opacity:0;background:#222;color:#ccc;box-shadow:none}
+#play:hover #stopBtn,#stopBtn:focus{opacity:.85}
+#cam{position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none}
+#msg{position:fixed;left:50%;bottom:6vh;transform:translateX(-50%);background:#1b1b1b;color:#fff;padding:.8em 1.4em;border-radius:14px;max-width:80vw;display:none;font-size:18px;z-index:20}
+#card{height:62vh;display:flex;align-items:center;justify-content:center}
+#card img{height:100%;border-radius:3px;box-shadow:0 30px 70px rgba(70,0,6,.55);transform:rotate(-1.5deg);animation:eject 1.4s ease-out both,develop 10s ease-in 1.2s both}
+@keyframes eject{from{transform:translateY(70vh) rotate(-4deg)}to{transform:translateY(0) rotate(-1.5deg)}}
+@keyframes develop{0%{filter:brightness(2.6) saturate(0) contrast(.5)}100%{filter:none}}
+#resultText{color:#fff;margin:.8em 0 0;font-size:clamp(14px,1.5vw,19px)}
+.row{display:flex;align-items:center;gap:.6em;flex-wrap:wrap;justify-content:center}
+#gear{position:fixed;right:14px;bottom:12px;background:none;color:rgba(255,255,255,.65);font-size:22px;padding:.2em .5em;margin:0;box-shadow:none}
+#settings{position:fixed;inset:0;background:rgba(60,0,8,.82);display:none;align-items:center;justify-content:center;z-index:30}
+#settings.open{display:flex}
+#settings .box{background:#fff;color:var(--dark);border-radius:18px;padding:28px 34px;width:min(520px,92vw);text-align:left;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+#settings h2{margin:0 0 .6em;font-weight:700;color:var(--red)}
+#settings label{display:flex;justify-content:space-between;align-items:center;gap:1em;margin:.7em 0;font-size:17px}
+#settings label small{display:block;color:#777;font-size:13px}
+#settings input[type=text]{width:7em;font-size:18px;padding:.3em .6em;border-radius:8px;text-align:center;background:#f4f4f4;border:1px solid #ccc;color:var(--dark)}
+#settings input[type=text]:focus{border-color:var(--red);background:#fff}
+#settings button.ghost{color:#666;border-color:#bbb}
+#settings button.save{background:var(--red);color:#fff;border:2px solid var(--red);font-weight:700}
+@media print{
+  @page{margin:0}
+  body *{visibility:hidden}
+  #card,#card *{visibility:visible}
+  #card{position:fixed;inset:0;height:100vh;display:flex;align-items:center;justify-content:center}
+  #card img{height:96vh;box-shadow:none;animation:none!important;filter:none!important;transform:none}
+}
+#result{background:radial-gradient(ellipse at 50% 30%,#4a0812 0%,#1a040b 70%,#0b0206 100%)}
+#result #resultText{color:rgba(255,255,255,.85)}
+#word h2{font-size:clamp(32px,5vw,68px);font-weight:700;margin:0 0 .2em}
+#word input[type=text]{font-size:clamp(24px,3vw,40px);width:min(14em,80vw);margin-top:.2em}
+</style>
+</head>
+<body>
+
+<section id="idle" class="screen active">
+  <h1 class="logo"><span class="script">miracle</span><span class="of">of</span><span class="mind">Mind</span></h1>
+  <p class="sub">Sit comfortably, close your eyes when guided, and let the meditation take you. A Polaroid will be taken quietly during your practice and shown to you at the end.</p>
+  <input id="name" type="text" placeholder="Your name (for the Polaroid caption)" autocomplete="off" maxlength="40">
+  <button id="begin">Begin meditation</button>
+  <div class="row"><button class="ghost" id="test">Quick test (photo + last 15 seconds)</button></div>
+  <button id="gear" title="Settings">⚙</button>
+</section>
+
+<section id="play" class="screen">
+  <video id="vid" playsinline></video>
+  <button id="stopBtn">Stop</button>
+</section>
+
+<section id="word" class="screen">
+  <h2>How do you feel?</h2>
+  <p class="sub">Share one word that captures your experience. It will be printed on your Polaroid.</p>
+  <input id="wordInput" type="text" placeholder="One word" maxlength="20" autocomplete="off">
+  <div class="row"><button id="wordGo">Create my Polaroid</button></div>
+  <div class="row"><button class="ghost" id="wordSkip">Skip</button></div>
+</section>
+
+<section id="result" class="screen">
+  <div id="card"><img id="polaroid" alt="Your Polaroid"></div>
+  <p id="resultText"></p>
+  <div class="row">
+    <button id="printBtn">Print</button>
+    <button id="doneBtn" class="ghost">Done</button>
+  </div>
+</section>
+
+<video id="cam" muted playsinline></video>
+<div id="msg"></div>
+
+<div id="settings">
+  <div class="box">
+    <h2>Settings</h2>
+    <label><span>Video starts at<small>mm:ss in the video (default 0:00 = start of the video)</small></span><input id="cfgPlay" type="text"></label>
+    <label><span>Photo taken at<small>mm:ss in the video (default 9:49 = 1 min before meditation ends)</small></span><input id="cfgCap" type="text"></label>
+    <label><span>Stop video at<small>mm:ss in the video (default 13:49 = end of the video)</small></span><input id="cfgStop" type="text"></label>
+    <label><span>Camera warm-up<small>seconds the camera is on before the photo</small></span><input id="cfgLead" type="text"></label>
+    <label><span>Auto-open print dialog</span><input id="cfgPrint" type="checkbox"></label>
+    <div class="row" style="justify-content:flex-end">
+      <button class="ghost" id="cfgReset">Reset</button>
+      <button class="save" id="cfgSave">Save</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- settings (times are positions in the video, in seconds) ---------- */
+const DEF = { playFrom: 0, captureAt: 589, stopAt: 829, lead: 6, autoPrint: false };
+const fmt = s => Math.floor(s/60) + ":" + String(Math.round(s%60)).padStart(2,"0");
+const parse = v => { v = String(v).trim(); if (v.includes(":")) { const [m,s] = v.split(":"); return (+m)*60 + (+s); } return +v; };
+let cfg = (() => { try { return { ...DEF, ...JSON.parse(localStorage.getItem("pb_cfg_v2") || "{}") }; } catch (e) { return { ...DEF }; } })();
+
+function openSettings(){
+  $("#cfgPlay").value = fmt(cfg.playFrom); $("#cfgCap").value = fmt(cfg.captureAt);
+  $("#cfgStop").value = fmt(cfg.stopAt);   $("#cfgLead").value = cfg.lead;
+  $("#cfgPrint").checked = cfg.autoPrint;  $("#settings").classList.add("open");
+}
+$("#gear").onclick = openSettings;
+$("#cfgReset").onclick = () => { cfg = { ...DEF }; localStorage.removeItem("pb_cfg_v2"); openSettings(); };
+$("#cfgSave").onclick = () => {
+  const n = { playFrom: parse($("#cfgPlay").value), captureAt: parse($("#cfgCap").value), stopAt: parse($("#cfgStop").value),
+              lead: +$("#cfgLead").value || 6, autoPrint: $("#cfgPrint").checked };
+  if ([n.playFrom, n.captureAt, n.stopAt].some(isNaN) || n.captureAt >= n.stopAt) { showMsg("Please check the times: photo time must be before the stop time."); return; }
+  cfg = n; localStorage.setItem("pb_cfg_v2", JSON.stringify(cfg)); $("#settings").classList.remove("open");
+};
+
+/* ---------- helpers ---------- */
+function show(id){ document.querySelectorAll(".screen").forEach(e => e.classList.toggle("active", e.id === id)); }
+let msgTimer; function showMsg(t, ms = 9000){ const m = $("#msg"); m.textContent = t; m.style.display = "block"; clearTimeout(msgTimer); msgTimer = setTimeout(() => m.style.display = "none", ms); }
+const camConstraints = { video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" }, audio: false };
+
+/* ---------- session state ---------- */
+const vid = $("#vid"), cam = $("#cam");
+let session, ticker, camStream, camReady, snapDone, rawCanvas, warm, captured, finished, idleTimer;
+
+async function begin(testMode){
+  clearTimeout(idleTimer);
+  session = { name: $("#name").value.trim(), test: testMode };
+  // Ask for camera permission now (so no prompt appears mid-meditation), then switch it off again.
+  try { const s = await navigator.mediaDevices.getUserMedia(camConstraints); s.getTracks().forEach(t => t.stop()); }
+  catch (e) { showMsg("Camera not available (" + e.name + "). Allow camera access for this page: click the camera icon in Chrome's address bar, choose Allow, then try again."); return; }
+  try { await document.documentElement.requestFullscreen(); } catch (e) {}
+  warm = captured = finished = false; rawCanvas = null; snapDone = null; camReady = null;
+  show("play");
+  vid.onloadedmetadata = async () => {
+    vid.currentTime = testMode ? Math.max(0, cfg.captureAt - 15) : cfg.playFrom;
+    try { await vid.play(); } catch (e) { showMsg("Could not start the video: " + e.message); return; }
+    ticker = setInterval(tick, 200);
+  };
+  vid.src = "/video?" + Date.now();
+}
+
+function tick(){
+  const t = vid.currentTime;
+  if (!warm && t >= cfg.captureAt - cfg.lead) { warm = true; camReady = openCam(); }
+  if (!captured && t >= cfg.captureAt) {
+    captured = true; snapDone = snap();
+    // Quick test: once the photo is taken, skip ahead to the last 15 seconds of the video.
+    if (session.test) snapDone.then(() => { if (!finished) vid.currentTime = Math.max(vid.currentTime, cfg.stopAt - 15); });
+  }
+  if ((t >= cfg.stopAt || vid.ended) && !finished) { finished = true; finish(); }
+}
+
+async function openCam(){
+  try { camStream = await navigator.mediaDevices.getUserMedia(camConstraints); cam.srcObject = camStream; await cam.play(); }
+  catch (e) { camStream = null; console.error("camera", e); }
+}
+function stopCam(){ if (camStream) camStream.getTracks().forEach(t => t.stop()); camStream = null; cam.srcObject = null; }
+
+async function snap(){
+  await camReady;
+  const t0 = Date.now();
+  while (!(cam.readyState >= 2 && cam.videoWidth > 0) && Date.now() - t0 < 5000) await sleep(100);
+  if (!camStream || !cam.videoWidth) { stopCam(); return; }
+  await sleep(400);                       // let auto-exposure settle
+  const c = document.createElement("canvas");
+  c.width = cam.videoWidth; c.height = cam.videoHeight;
+  c.getContext("2d").drawImage(cam, 0, 0);
+  rawCanvas = c; stopCam();
+}
+
+let wordTimer, submitting = false;
+async function finish(){
+  clearInterval(ticker); vid.pause();
+  if (!captured) { captured = true; camReady = camReady || openCam(); snapDone = snap(); }   // safety net
+  await snapDone;
+  if (!rawCanvas) {
+    $("#polaroid").removeAttribute("src"); $("#card").style.display = "none";
+    $("#printBtn").style.display = "none";
+    $("#resultText").textContent = "We couldn't capture a photo this time. Thank you for meditating.";
+    show("result"); return scheduleReturn();
+  }
+  $("#wordInput").value = "";
+  show("word");
+  setTimeout(() => $("#wordInput").focus(), 60);
+  clearTimeout(wordTimer); wordTimer = setTimeout(submitWord, 60000);   // carry on without a word if nobody types
+}
+
+async function submitWord(){
+  if (submitting) return; submitting = true; clearTimeout(wordTimer);
+  const word = $("#wordInput").value.trim().split(/\s+/)[0] || "";
+  session.word = word;
+  $("#card").style.display = ""; $("#printBtn").style.display = "";
+  const now = new Date();
+  const stamp = now.getFullYear() + "-" + String(now.getMonth()+1).padStart(2,"0") + "-" + String(now.getDate()).padStart(2,"0") + "_" +
+                String(now.getHours()).padStart(2,"0") + String(now.getMinutes()).padStart(2,"0") + String(now.getSeconds()).padStart(2,"0");
+  const pol = makePolaroid(rawCanvas, session.name, word, now);
+  $("#polaroid").src = pol.toDataURL("image/png");
+  $("#resultText").textContent = "Saving…";
+  show("result");
+  const saved = await saveBoth(rawCanvas, pol, stamp);
+  $("#resultText").textContent = saved ? "Your Polaroid is saved. Thank you for meditating." : "Thank you for meditating.";
+  if (cfg.autoPrint) setTimeout(() => window.print(), 11000);   // after it has "developed"
+  scheduleReturn(); submitting = false;
+}
+
+function fitFont(x, text, make, size, maxW){
+  while (size > 26) { x.font = make(size); if (x.measureText(text).width <= maxW) break; size -= 2; }
+}
+
+function makePolaroid(raw, name, word, date){
+  const W = 900, H = 1160, pad = 50, ph = 800, cx = W / 2, maxW = W - 120;
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const x = c.getContext("2d");
+  const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#F23545"); g.addColorStop(1, "#D6142A");
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  const s = Math.min(raw.width, raw.height), sx = (raw.width - s) / 2, sy = (raw.height - s) / 2;
+  x.save(); x.filter = "sepia(.12) contrast(1.06) saturate(1.08) brightness(1.03)";
+  x.drawImage(raw, sx, sy, s, s, pad, pad, ph, ph); x.restore();
+  x.strokeStyle = "rgba(255,255,255,.6)"; x.lineWidth = 3; x.strokeRect(pad, pad, ph, ph);
+  const ds = date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  x.textAlign = "center"; x.textBaseline = "alphabetic"; x.fillStyle = "#fff";
+  const nameText = name || "Miracle of Mind";
+  const yName = word ? 945 : 975, yWord = 1022, yFoot = word ? 1104 : 1070;
+  fitFont(x, nameText, z => 'bold ' + z + 'px "Helvetica Neue",Arial,sans-serif', 68, maxW);
+  x.fillText(nameText, cx, yName);
+  if (word) {
+    const wt = "“" + word + "”";
+    fitFont(x, wt, z => 'italic ' + z + 'px "Marker Felt","Ink Free","Bradley Hand","Segoe Script",cursive', 54, maxW);
+    x.fillText(wt, cx, yWord);
+  }
+  x.font = "26px Georgia,serif"; x.fillStyle = "rgba(255,255,255,.82)";
+  x.fillText(name ? "Miracle of Mind · " + ds : ds, cx, yFoot);
+  return c;
+}
+
+const toBlob = (c, type, q) => new Promise(r => c.toBlob(r, type, q));
+async function saveBoth(raw, pol, stamp){
+  const nm = encodeURIComponent(session.name || "guest");
+  try {
+    for (const [kind, canvas, type] of [["polaroid", pol, "image/png"], ["raw", raw, "image/jpeg"]]) {
+      const r = await fetch(`/save?kind=${kind}&name=${nm}&stamp=${stamp}`, { method: "POST", body: await toBlob(canvas, type, .95) });
+      if (!r.ok) throw new Error("save failed");
+    }
+    return true;
+  } catch (e) { console.error(e); showMsg("Could not save to the photos folder - is the booth server still running?"); return false; }
+}
+
+function scheduleReturn(){ clearTimeout(idleTimer); idleTimer = setTimeout(reset, 120000); }
+function reset(){
+  clearTimeout(idleTimer); clearTimeout(wordTimer); submitting = false; clearInterval(ticker); vid.pause(); stopCam();
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  $("#name").value = ""; show("idle");
+}
+
+$("#begin").onclick = () => begin(false);
+$("#test").onclick = () => begin(true);
+$("#stopBtn").onclick = reset;
+$("#wordGo").onclick = submitWord;
+$("#wordSkip").onclick = () => { $("#wordInput").value = ""; submitWord(); };
+$("#wordInput").addEventListener("input", e => { e.target.value = e.target.value.replace(/\s/g, ""); });
+$("#wordInput").addEventListener("keydown", e => { if (e.key === "Enter") submitWord(); });
+$("#doneBtn").onclick = reset;
+$("#printBtn").onclick = () => window.print();
+$("#name").addEventListener("keydown", e => { if (e.key === "Enter") begin(false); });
+if (location.protocol === "file:") showMsg("Open this through start.command (http://localhost:8765), not by double-clicking the HTML file.", 20000);
+</script>
+</body>
+</html>
